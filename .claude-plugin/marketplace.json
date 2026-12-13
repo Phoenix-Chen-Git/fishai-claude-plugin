@@ -1,0 +1,23 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "fishai",
+  "description": "Fish AI official third-party Claude Code plugin marketplace for fishapi.kdns.fr relay users",
+  "owner": {
+    "name": "Fish AI",
+    "email": "support@fishapi.kdns.fr"
+  },
+  "plugins": [
+    {
+      "name": "fish",
+      "description": "Fish AI relay companion plugin for Claude Code: refresh modelPicker (/fish:refresh), check balance & 7-day usage (/fish:balance), view live announcements (/fish:news), and set persistent default model such as gpt-6.3-astra (/fish:model).",
+      "version": "1.0.0",
+      "author": {
+        "name": "Fish AI",
+        "email": "support@fishapi.kdns.fr"
+      },
+      "category": "productivity",
+      "source": "./plugins/fish",
+      "homepage": "https://github.com/Phoenix-Chen-Git/fishai-claude-plugin"
+    }
+  ]
+}
