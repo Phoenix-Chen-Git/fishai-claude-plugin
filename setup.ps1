@@ -1,5 +1,5 @@
-﻿# Fish AI one-time setup for Claude Code (Windows PowerShell)
-# Usage: irm https://raw.githubusercontent.com/Phoenix-Chen-Git/fishai-claude-plugin/main/setup.ps1 | iex
+﻿# Fish AI one-time setup for Claude Code (Windows PowerShell 5.1 & 7+ compatible)
+# Usage: irm https://github.ihnic.com/https://raw.githubusercontent.com/Phoenix-Chen-Git/fishai-claude-plugin/main/setup.ps1 | iex
 param(
     [string]$Key = $env:FISH_API_KEY,
     [string]$Model = $(if ($env:FISH_MODEL) { $env:FISH_MODEL } else { "gpt-6.3-astra" }),
@@ -11,6 +11,26 @@ param(
 
 $ErrorActionPreference = "Stop"
 $BaseUrl = $BaseUrl.TrimEnd("/")
+
+function ConvertTo-DeepHashtable($obj) {
+    if ($null -eq $obj) { return $null }
+    if ($obj -is [System.Collections.IDictionary]) {
+        $ht = @{}
+        foreach ($k in $obj.Keys) { $ht[$k] = ConvertTo-DeepHashtable $obj[$k] }
+        return $ht
+    }
+    if ($obj -is [System.Management.Automation.PSCustomObject]) {
+        $ht = @{}
+        foreach ($p in $obj.PSObject.Properties) { $ht[$p.Name] = ConvertTo-DeepHashtable $p.Value }
+        return $ht
+    }
+    if ($obj -is [System.Collections.IEnumerable] -and -not ($obj -is [string])) {
+        $arr = @()
+        foreach ($item in $obj) { $arr += ,(ConvertTo-DeepHashtable $item) }
+        return $arr
+    }
+    return $obj
+}
 
 if (-not $NoPlugin -and -not (Get-Command claude -ErrorAction SilentlyContinue)) {
     Write-Error "未检测到 Claude Code CLI，请先安装：npm install -g @anthropic-ai/claude-code"
@@ -36,11 +56,21 @@ if ($items.Count -eq 0) {
     exit 1
 }
 
-$preferred = $items | Where-Object { $_.id -eq $Model } | Select-Object -First 1
-$rest = $items | Where-Object { $_.id -ne $Model }
-$ordered = if ($preferred) { @($preferred) + @($rest) } else { $items }
-$defaultModel = $ordered[0].id
-$options = @($ordered | ForEach-Object { @{ model = $_.id; label = $(if ($_.display_name) { $_.display_name } else { $_.id }) } })
+$priority = @($Model, "gpt-6.3-astra", "gpt-6.2-sol", "swe-2-1", "minimax-m4", "premium-gemini-4-argon", "premium-claude-sonnet-5-5", "premium-claude-opus-5-5")
+$ordered = @($items | Sort-Object @{ Expression = { $idx = [Array]::IndexOf($priority, $_.id); if ($idx -ge 0) { $idx } else { 999 } } }, @{ Expression = { $_.id } })
+$ids = @($ordered | ForEach-Object { $_.id })
+$defaultModel = if ($ids -contains $Model) { $Model } else { $ids[0] }
+$pickAlias = {
+    param([string[]]$cands)
+    foreach ($c in $cands) { if ($ids -contains $c) { return $c } }
+    return $defaultModel
+}
+
+$options = @($ordered | ForEach-Object {
+    $row = @{ model = $_.id; label = $(if ($_.display_name) { $_.display_name } else { $_.id }) }
+    if ($_.billing -and $_.billing.discount_label) { $row["description"] = "Fish AI · $($_.billing.discount_label)" }
+    $row
+})
 
 $dir = Split-Path -Parent $SettingsPath
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -52,7 +82,7 @@ $data = @{}
 if (Test-Path $SettingsPath) {
     try {
         $raw = Get-Content $SettingsPath -Raw -Encoding UTF8
-        if ($raw.Trim()) { $data = $raw | ConvertFrom-Json -AsHashtable }
+        if ($raw.Trim()) { $data = ConvertTo-DeepHashtable ($raw | ConvertFrom-Json) }
     } catch { $data = @{} }
 }
 if (-not ($data -is [hashtable])) { $data = @{} }
@@ -62,9 +92,12 @@ $envMap["ANTHROPIC_BASE_URL"] = $BaseUrl
 $envMap["ANTHROPIC_AUTH_TOKEN"] = $Key
 $envMap["ANTHROPIC_API_KEY"] = ""
 $envMap["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
-foreach ($k in @("ANTHROPIC_MODEL","ANTHROPIC_DEFAULT_MODEL","ANTHROPIC_DEFAULT_HAIKU_MODEL","ANTHROPIC_DEFAULT_SONNET_MODEL","ANTHROPIC_DEFAULT_OPUS_MODEL","ANTHROPIC_DEFAULT_FABLE_MODEL")) {
+foreach ($k in @("ANTHROPIC_MODEL","ANTHROPIC_DEFAULT_MODEL","ANTHROPIC_DEFAULT_FABLE_MODEL")) {
     $envMap.Remove($k) | Out-Null
 }
+$envMap["ANTHROPIC_DEFAULT_OPUS_MODEL"] = $defaultModel
+$envMap["ANTHROPIC_DEFAULT_SONNET_MODEL"] = (& $pickAlias @("gpt-6.2-sol", "premium-claude-sonnet-5-5", $defaultModel))
+$envMap["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = (& $pickAlias @("swe-2-1", "minimax-m4", $defaultModel))
 $data["env"] = $envMap
 $data["model"] = $defaultModel
 $data["modelPicker"] = @{ replaceBuiltInOptions = $true; options = $options }
@@ -100,4 +133,5 @@ Write-Host "  - 配置文件：  $SettingsPath"
 Write-Host "  - 配套插件：  $pluginStatus"
 Write-Host ""
 Write-Host "以后直接运行 claude 即可使用（免审批模式：claude --dangerously-skip-permissions）"
+Write-Host "切换模型（实时生效）：对话中输入 /model 选模型，或 /model swe-2-1 直切"
 Write-Host "插件命令：/fish:refresh · /fish:balance · /fish:news · /fish:model"

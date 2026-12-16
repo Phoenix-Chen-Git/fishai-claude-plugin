@@ -80,9 +80,19 @@ items = [m for m in catalog.get("data", []) if isinstance(m, dict) and m.get("id
 if not items:
     sys.exit("这枚 key 当前没有可用模型。")
 
-items.sort(key=lambda m: (0 if m["id"] == target else 1))
-default_model = target if any(m["id"] == target for m in items) else items[0]["id"]
-options = [{"model": m["id"], "label": m.get("display_name") or m["id"]} for m in items]
+priority = [target, "gpt-6.3-astra", "gpt-6.2-sol", "swe-2-1", "minimax-m4", "premium-gemini-4-argon", "premium-claude-sonnet-5-5", "premium-claude-opus-5-5"]
+items.sort(key=lambda m: (priority.index(m["id"]) if m["id"] in priority else 999, m["id"]))
+ids = [m["id"] for m in items]
+default_model = target if target in ids else ids[0]
+def pick_alias(cands):
+    return next((c for c in cands if c in ids), default_model)
+options = []
+for m in items:
+    disc = (m.get("billing") or {}).get("discount_label")
+    row = {"model": m["id"], "label": m.get("display_name") or m["id"]}
+    if disc:
+        row["description"] = f"Fish AI · {disc}"
+    options.append(row)
 
 data = {}
 if sp.exists():
@@ -98,11 +108,13 @@ env["ANTHROPIC_BASE_URL"] = base_url
 env["ANTHROPIC_AUTH_TOKEN"] = token
 env["ANTHROPIC_API_KEY"] = ""
 env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
-for k in [
-    "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL",
-]:
+# Clear ANTHROPIC_MODEL so /model can freely switch models in-session!
+for k in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"]:
     env.pop(k, None)
+# Map built-in aliases so row #1 (Default) and older Claude Code versions also route to valid Fish AI models
+env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = default_model
+env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = pick_alias(["gpt-6.2-sol", "premium-claude-sonnet-5-5", default_model])
+env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = pick_alias(["swe-2-1", "minimax-m4", default_model])
 data["env"] = env
 data["model"] = default_model
 data["modelPicker"] = {"replaceBuiltInOptions": True, "options": options}
@@ -134,9 +146,19 @@ const sp = process.env.FISH_SETTINGS;
 const catalog = JSON.parse(fs.readFileSync(0, "utf8"));
 let items = (catalog.data || []).filter(m => m && typeof m === "object" && m.id);
 if (!items.length) { console.error("这枚 key 当前没有可用模型。"); process.exit(1); }
-items.sort((a, b) => (a.id === target ? 0 : 1) - (b.id === target ? 0 : 1));
-const defaultModel = items.some(m => m.id === target) ? target : items[0].id;
-const options = items.map(m => ({ model: m.id, label: m.display_name || m.id }));
+const prio = [target, "gpt-6.3-astra", "gpt-6.2-sol", "swe-2-1", "minimax-m4", "premium-gemini-4-argon", "premium-claude-sonnet-5-5", "premium-claude-opus-5-5"];
+items.sort((a, b) => {
+  const pa = prio.indexOf(a.id), pb = prio.indexOf(b.id);
+  return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb) || a.id.localeCompare(b.id);
+});
+const ids = items.map(m => m.id);
+const defaultModel = ids.includes(target) ? target : ids[0];
+const pickAlias = (cands) => cands.find(c => ids.includes(c)) || defaultModel;
+const options = items.map(m => {
+  const row = { model: m.id, label: m.display_name || m.id };
+  if (m.billing && m.billing.discount_label) row.description = `Fish AI · ${m.billing.discount_label}`;
+  return row;
+});
 
 let data = {};
 if (fs.existsSync(sp)) {
@@ -148,10 +170,10 @@ env.ANTHROPIC_BASE_URL = baseUrl;
 env.ANTHROPIC_AUTH_TOKEN = token;
 env.ANTHROPIC_API_KEY = "";
 env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
-for (const k of [
-  "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-  "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL",
-]) delete env[k];
+for (const k of ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"]) delete env[k];
+env.ANTHROPIC_DEFAULT_OPUS_MODEL = defaultModel;
+env.ANTHROPIC_DEFAULT_SONNET_MODEL = pickAlias(["gpt-6.2-sol", "premium-claude-sonnet-5-5", defaultModel]);
+env.ANTHROPIC_DEFAULT_HAIKU_MODEL = pickAlias(["swe-2-1", "minimax-m4", defaultModel]);
 data.env = env;
 data.model = defaultModel;
 data.modelPicker = { replaceBuiltInOptions: true, options };
@@ -198,6 +220,10 @@ cat <<EOF
 以后直接运行即可，无需再粘贴脚本或重输 key：
   claude
 （或免审批模式：claude --dangerously-skip-permissions）
+
+切换模型（实时生效，无需重启）：
+  对话中输入 /model           弹出全站 ${MODEL_COUNT} 个模型选择器（↑↓ 选择，Enter 保存默认，s 仅本次生效）
+  对话中输入 /model swe-2-1   一键直切免费模型（也支持任意模型名）
 
 插件内置命令：
   /fish:refresh   刷新最新模型列表

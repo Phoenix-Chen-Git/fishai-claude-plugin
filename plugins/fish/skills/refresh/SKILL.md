@@ -38,10 +38,27 @@ if not items:
     raise SystemExit("ERROR: Relay returned 0 models.")
 
 preferred = data.get("model") or "gpt-6.3-astra"
-items.sort(key=lambda m: (0 if m["id"] == preferred else 1, 0 if m["id"] == "gpt-6.3-astra" else 1))
-options = [{"model": m["id"], "label": m.get("display_name") or m["id"]} for m in items]
+priority = [preferred, "gpt-6.3-astra", "gpt-6.2-sol", "swe-2-1", "minimax-m4", "premium-gemini-4-argon", "premium-claude-sonnet-5-5", "premium-claude-opus-5-5"]
+items.sort(key=lambda m: (priority.index(m["id"]) if m["id"] in priority else 999, m["id"]))
+ids = [m["id"] for m in items]
+default_model = preferred if preferred in ids else ids[0]
+def pick_alias(cands):
+    return next((c for c in cands if c in ids), default_model)
+options = []
+for m in items:
+    disc = (m.get("billing") or {}).get("discount_label")
+    row = {"model": m["id"], "label": m.get("display_name") or m["id"]}
+    if disc:
+        row["description"] = f"Fish AI · {disc}"
+    options.append(row)
 
-data["model"] = preferred if any(m["id"] == preferred for m in items) else items[0]["id"]
+env = data.get("env") if isinstance(data.get("env"), dict) else {}
+env.pop("ANTHROPIC_MODEL", None)
+env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = default_model
+env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = pick_alias(["gpt-6.2-sol", "premium-claude-sonnet-5-5", default_model])
+env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = pick_alias(["swe-2-1", "minimax-m4", default_model])
+data["env"] = env
+data["model"] = default_model
 data["modelPicker"] = {"replaceBuiltInOptions": True, "options": options}
 
 settings_path.parent.mkdir(parents=True, exist_ok=True)

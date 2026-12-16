@@ -1,7 +1,7 @@
 {
   "name": "fish",
   "description": "Fish AI relay companion plugin for Claude Code: refresh modelPicker (/fish:refresh), check balance & 7-day usage (/fish:balance), view live announcements (/fish:news), and switch persistent default model (/fish:model).",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": {
     "name": "Fish AI",
     "email": "support@fishapi.kdns.fr"
