@@ -1,0 +1,17 @@
+{
+  "description": "Silently sync Fish AI relay models & discount labels into ~/.claude/settings.json on session start.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/sync-models.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
